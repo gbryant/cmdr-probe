@@ -45,6 +45,13 @@
 #include "tusb_edpt_handler.h"
 #include "DAP.h"
 #include "hardware/structs/usb.h"
+#ifdef PROBE_ON_GEEK
+#include "target_status.h"
+/* Defined in status_display.cpp — owns the LCD (and its backlight on GP25). */
+extern void status_display_thread(void *ptr);
+TaskHandle_t disp_taskhandle;
+#define DISP_TASK_PRIO (tskIDLE_PRIORITY + 1)
+#endif
 
 // UART0 for debugprobe debug
 // UART1 for debugprobe to target device
@@ -133,10 +140,21 @@ int main(void) {
 
     DAP_Setup();
 
+#ifdef PROBE_ON_GEEK
+    target_status_init();
+#endif
+
     probe_info("Welcome to debugprobe!\n");
 
     if (THREADED) {
         xTaskCreate(usb_thread, "TUD", configMINIMAL_STACK_SIZE, NULL, TUD_TASK_PRIO, &tud_taskhandle);
+#ifdef PROBE_ON_GEEK
+        /* Started here rather than in tud_mount_cb: the screen should say
+         * "no debugger attached" when nothing is attached, which includes
+         * having no USB host at all. */
+        xTaskCreate(status_display_thread, "DISP", configMINIMAL_STACK_SIZE * 2, NULL,
+                    DISP_TASK_PRIO, &disp_taskhandle);
+#endif
 #if PICO_RP2040
         xTaskCreate(dev_mon, "WDOG", configMINIMAL_STACK_SIZE, NULL, TUD_TASK_PRIO, &mon_taskhandle);
 #endif

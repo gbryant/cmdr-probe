@@ -5,6 +5,9 @@
  */
 
 #include "tusb_edpt_handler.h"
+#ifdef PROBE_ON_GEEK
+#include "target_status.h"
+#endif
 #include "DAP.h"
 
 static uint8_t itf_num;
@@ -236,6 +239,11 @@ void dap_thread(void *ptr)
 			}
 
 			_resp_len = DAP_ExecuteCommand(DAPRequestBuffer, DAPResponseBuffer);
+#ifdef PROBE_ON_GEEK
+			/* Read the target's state off the traffic we just served. Parsing
+			 * only — no extra SWD transactions, no effect on the host's link. */
+			target_status_snoop(DAPRequestBuffer, DAPResponseBuffer, (uint32_t)_resp_len);
+#endif
 			probe_info("%lu %lu DAP resp %s\n",
 					USBResponseBuffer.wptr, USBResponseBuffer.rptr,
 					dap_cmd_string[DAPResponseBuffer[0]]);

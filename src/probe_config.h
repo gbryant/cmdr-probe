@@ -65,7 +65,9 @@ do { \
 
 // TODO tie this up with PICO_BOARD defines in the main SDK
 
-#ifdef DEBUG_ON_PICO 
+#if defined(PROBE_ON_GEEK)
+#include "board_geek_config.h"
+#elif defined(DEBUG_ON_PICO)
 #include "board_pico_config.h"
 #else
 #include "board_debug_probe_config.h"
