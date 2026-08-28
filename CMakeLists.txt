@@ -82,7 +82,7 @@ if (PROBE_ON_GEEK)
     include(FetchContent)
     FetchContent_Declare(commander
         GIT_REPOSITORY https://github.com/gbryant/commander.git
-        GIT_TAG        v1.1     # release pin — move with `cmdr pin <tag>`
+        GIT_TAG        v1.3     # release pin — move with `cmdr pin <tag>`
     )
     # Local commander source override — managed by `cmdr link` / `cmdr unlink`.
     include(${CMAKE_SOURCE_DIR}/commander_local.cmake OPTIONAL)
