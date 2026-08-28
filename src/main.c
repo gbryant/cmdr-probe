@@ -49,8 +49,10 @@
 #include "target_status.h"
 /* Defined in status_display.cpp — owns the LCD (and its backlight on GP25). */
 extern void status_display_thread(void *ptr);
-TaskHandle_t disp_taskhandle;
-#define DISP_TASK_PRIO (tskIDLE_PRIORITY + 1)
+extern void commander_shell_thread(void *ptr);
+TaskHandle_t disp_taskhandle, shell_taskhandle;
+#define DISP_TASK_PRIO  (tskIDLE_PRIORITY + 1)
+#define SHELL_TASK_PRIO (tskIDLE_PRIORITY + 1)
 #endif
 
 // UART0 for debugprobe debug
@@ -154,6 +156,10 @@ int main(void) {
          * having no USB host at all. */
         xTaskCreate(status_display_thread, "DISP", configMINIMAL_STACK_SIZE * 2, NULL,
                     DISP_TASK_PRIO, &disp_taskhandle);
+        /* The commander shell on CDC 1. Same priority as the display and below
+         * USB/DAP: a probe's first duty is being a probe. */
+        xTaskCreate(commander_shell_thread, "SHELL", configMINIMAL_STACK_SIZE * 3, NULL,
+                    SHELL_TASK_PRIO, &shell_taskhandle);
 #endif
 #if PICO_RP2040
         xTaskCreate(dev_mon, "WDOG", configMINIMAL_STACK_SIZE, NULL, TUD_TASK_PRIO, &mon_taskhandle);

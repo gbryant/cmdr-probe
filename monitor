@@ -1,0 +1,22 @@
+#!/bin/bash
+# Open the commander console. Ctrl-] to quit tio.
+#
+# Port picking: this board presents TWO CDC ports — instance 0 is the target's
+# UART bridge, instance 1 is this console. On macOS a port is named
+# usbmodem<location><interface>, and the descriptor order fixes the interface
+# numbers, so the console is the port ending "04" whose sibling ends "02".
+# That also tells it apart from a single-CDC board plugged in alongside (those
+# end "01"). Override with $CMDR_PORT.
+set -e
+cd "$(dirname "$0")"
+PORT="${CMDR_PORT:-}"
+if [ -z "$PORT" ]; then
+    for p in /dev/cu.usbmodem*04 /dev/ttyACM*; do
+        [ -e "$p" ] || continue
+        [ -e "${p%04}02" ] || continue
+        PORT="$p"; break
+    done
+fi
+[ -n "$PORT" ] || { echo "no console port found — is the probe plugged in?"; exit 1; }
+echo "commander console on $PORT — 'help' for commands, ctrl-] to quit"
+exec tio -b 115200 "$PORT"

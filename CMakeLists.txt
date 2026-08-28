@@ -55,41 +55,51 @@ target_compile_definitions (debugprobe PRIVATE
 )
 
 # ── Waveshare RP2350-GEEK ────────────────────────────────────────────────────
-# The probe, plus a status screen on the board's 1.14" ST7789. The panel driver
-# is commander's (modules/display/), so this build compiles a few files from a
-# commander checkout rather than carrying its own copy of an ST7789 driver.
-# Point COMMANDER_PATH at it; the default is the usual sibling location.
+# The probe, plus a status screen on the board's 1.14" ST7789 and a commander
+# console on a second USB CDC. commander is an ordinary fetched dependency; the
+# panel driver and the shell are its code, composed from cmdr.toml.
 option (PROBE_ON_GEEK "Compile firmware for the Waveshare RP2350-GEEK (with LCD)" OFF)
 if (PROBE_ON_GEEK)
-    if (NOT DEFINED COMMANDER_PATH)
-        if (DEFINED ENV{COMMANDER_PATH})
-            set(COMMANDER_PATH $ENV{COMMANDER_PATH})
-        else()
-            set(COMMANDER_PATH $ENV{HOME}/github/commander)
-        endif()
-    endif()
-    if (NOT EXISTS ${COMMANDER_PATH}/modules/display/St7789Module.h)
-        message(FATAL_ERROR
-            "PROBE_ON_GEEK needs a commander checkout with modules/display/ "
-            "(looked in '${COMMANDER_PATH}'). Set -DCOMMANDER_PATH=<path>.")
-    endif()
-
-    target_compile_definitions(debugprobe PRIVATE PROBE_ON_GEEK=1)
+    target_compile_definitions(debugprobe PRIVATE
+            PROBE_ON_GEEK=1
+            # We supply hal_uart_* ourselves, over the shell's CDC endpoint —
+            # see src/commander_shell.cpp.
+            COMMANDER_PICO_UART_EXTERNAL=1
+            MAX_COMMANDS=12
+    )
     target_sources(debugprobe PRIVATE
             src/target_status.c
             src/status_display.cpp
             # Our DAP_ProcessVendorCommand, replacing the submodule's stub so the
             # submodule stays pristine (see src/dap_vendor_geek.c).
             src/dap_vendor_geek.c
-            # commander: the C HAL the display driver talks to, and the command
-            # registry its module base references.
-            ${COMMANDER_PATH}/hal/pico/hal.cpp
-            ${COMMANDER_PATH}/core/CommandRegistry.cpp
+            src/commander_shell.cpp
     )
-    target_include_directories(debugprobe PRIVATE
-            ${COMMANDER_PATH}
-            ${COMMANDER_PATH}/include
+    # An ordinary consumer dependency: fetched at a pinned tag, overridable for
+    # framework development with `cmdr link <path>`. COMMANDER_LIBRARIES_ONLY
+    # skips commander's runner — debugprobe already owns main(), FreeRTOS and
+    # USB, and the runner would drag in pico_cyw43_arch on a board with no radio.
+    include(FetchContent)
+    FetchContent_Declare(commander
+        GIT_REPOSITORY https://github.com/gbryant/commander.git
+        GIT_TAG        v1.1     # release pin — move with `cmdr pin <tag>`
     )
+    # Local commander source override — managed by `cmdr link` / `cmdr unlink`.
+    include(${CMAKE_SOURCE_DIR}/commander_local.cmake OPTIONAL)
+    set(COMMANDER_LIBRARIES_ONLY ON CACHE BOOL "" FORCE)
+    # With no runner, commander's HAL compiles against OUR scheduler config.
+    set(COMMANDER_FREERTOS_CONFIG_DIR ${CMAKE_CURRENT_LIST_DIR}/src CACHE PATH "" FORCE)
+    # We put the shell on our own USB endpoint, so we supply hal_uart_* — see
+    # src/commander_shell.cpp. This also routes module streams there.
+    set(COMMANDER_PICO_UART_EXTERNAL ON CACHE BOOL "" FORCE)
+    FetchContent_MakeAvailable(commander)
+    target_link_libraries(debugprobe PRIVATE
+            commander::core
+            commander::modules
+            commander::hal_pico
+            commander::transport_uart
+    )
+    target_include_directories(debugprobe PRIVATE ${CMAKE_CURRENT_LIST_DIR})
     # commander's HAL is one translation unit covering i2c/spi/adc/pwm, so the
     # build needs all of their headers even though the display only uses SPI+PWM.
     target_link_libraries(debugprobe PRIVATE

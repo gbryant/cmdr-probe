@@ -1,0 +1,16 @@
+target = "pico2"
+# This project supplies its own runner: debugprobe owns main(), the FreeRTOS
+# configuration and the USB stack, so commander is linked as libraries only
+# (COMMANDER_LIBRARIES_ONLY in CMakeLists.txt). cmdr manages the modules below
+# and the framework version; the build and the dev scripts are ours.
+libraries_only = true
+
+[module.st7789]
+panel = "240x135"
+sck = 10
+mosi = 11
+cs = 9
+dc = 8
+rst = 12
+bl = 25
+rotation = 1

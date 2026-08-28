@@ -69,8 +69,12 @@ uint8_t const * tud_descriptor_device_cb(void)
 enum
 {
   ITF_NUM_PROBE, // Old versions of Keil MDK only look at interface 0
-  ITF_NUM_CDC_COM,
+  ITF_NUM_CDC_COM,       // instance 0 — target UART bridge (must stay first)
   ITF_NUM_CDC_DATA,
+#ifdef PROBE_ON_GEEK
+  ITF_NUM_CDC2_COM,      // instance 1 — commander shell
+  ITF_NUM_CDC2_DATA,
+#endif
   ITF_NUM_TOTAL
 };
 
@@ -79,11 +83,22 @@ enum
 #define CDC_DATA_IN_EP_NUM 0x83
 #define DAP_OUT_EP_NUM 0x04
 #define DAP_IN_EP_NUM 0x85
+#ifdef PROBE_ON_GEEK
+#define CDC2_NOTIFICATION_EP_NUM 0x86
+#define CDC2_DATA_OUT_EP_NUM 0x06
+#define CDC2_DATA_IN_EP_NUM 0x87
+#endif
 
 #if (PROBE_DEBUG_PROTOCOL == PROTO_DAP_V1)
 #define CONFIG_TOTAL_LEN  (TUD_CONFIG_DESC_LEN + TUD_CDC_DESC_LEN + TUD_HID_INOUT_DESC_LEN)
 #else
 #define CONFIG_TOTAL_LEN  (TUD_CONFIG_DESC_LEN + TUD_CDC_DESC_LEN + TUD_VENDOR_DESC_LEN)
+#endif
+
+#ifdef PROBE_ON_GEEK
+#undef CONFIG_TOTAL_LEN
+#define CONFIG_TOTAL_LEN  (TUD_CONFIG_DESC_LEN + TUD_CDC_DESC_LEN + TUD_VENDOR_DESC_LEN \
+                           + TUD_CDC_DESC_LEN)
 #endif
 
 static uint8_t const desc_hid_report[] =
@@ -113,6 +128,11 @@ uint8_t desc_configuration[] =
 #endif
   // Interface 1 + 2
   TUD_CDC_DESCRIPTOR(ITF_NUM_CDC_COM, 6, CDC_NOTIFICATION_EP_NUM, 64, CDC_DATA_OUT_EP_NUM, CDC_DATA_IN_EP_NUM, 64),
+#ifdef PROBE_ON_GEEK
+  // Interface 3 + 4 — the commander shell. Appended AFTER the UART bridge so the
+  // bridge stays CDC instance 0 (cdc_uart.c addresses it implicitly).
+  TUD_CDC_DESCRIPTOR(ITF_NUM_CDC2_COM, 7, CDC2_NOTIFICATION_EP_NUM, 64, CDC2_DATA_OUT_EP_NUM, CDC2_DATA_IN_EP_NUM, 64),
+#endif
 };
 
 // Invoked when received GET CONFIGURATION DESCRIPTOR
@@ -121,8 +141,16 @@ uint8_t desc_configuration[] =
 uint8_t const * tud_descriptor_configuration_cb(uint8_t index)
 {
   (void) index; // for multiple configurations
-  /* Hack in CAP_BREAK support */
-  desc_configuration[CONFIG_TOTAL_LEN - TUD_CDC_DESC_LEN + 8 + 9 + 5 + 5 + 4 - 1] = 0x6;
+  /* Hack in CAP_BREAK support — on the TARGET UART bridge (CDC instance 0).
+   * This indexes backwards from the end of the config descriptor, so it must
+   * skip any CDC appended after the bridge or it patches the wrong interface. */
+#ifdef PROBE_ON_GEEK
+  #define CDCS_AFTER_BRIDGE 1
+#else
+  #define CDCS_AFTER_BRIDGE 0
+#endif
+  desc_configuration[CONFIG_TOTAL_LEN - (CDCS_AFTER_BRIDGE + 1) * TUD_CDC_DESC_LEN
+                     + 8 + 9 + 5 + 5 + 4 - 1] = 0x6;
   return desc_configuration;
 }
 
@@ -140,6 +168,9 @@ char const* string_desc_arr [] =
   "CMSIS-DAP v1 Interface", // 4: Interface descriptor for HID transport
   "CMSIS-DAP v2 Interface", // 5: Interface descriptor for Bulk transport
   "CDC-ACM UART Interface", // 6: Interface descriptor for CDC
+#ifdef PROBE_ON_GEEK
+  "Commander Shell",        // 7: Interface descriptor for the shell CDC
+#endif
 };
 
 static uint16_t _desc_str[32];

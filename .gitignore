@@ -1,3 +1,6 @@
 # Build output
 /build/
 /build-*/
+
+# Local commander source link (cmdr link)
+commander_local.cmake

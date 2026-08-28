@@ -63,7 +63,10 @@
 
 //------------- CLASS -------------//
 #define CFG_TUD_HID             1
-#define CFG_TUD_CDC             1
+// 2: instance 0 is the target's UART bridge (unchanged), instance 1 is the
+// commander shell added by PROBE_ON_GEEK. Instance 0 must stay first — cdc_uart.c
+// uses the implicit-instance API throughout.
+#define CFG_TUD_CDC             2
 #define CFG_TUD_MSC             0
 #define CFG_TUD_MIDI            0
 #define CFG_TUD_VENDOR          1

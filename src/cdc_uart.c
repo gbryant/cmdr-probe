@@ -194,6 +194,10 @@ void cdc_thread(void *ptr)
 
 void tud_cdc_line_coding_cb(uint8_t itf, cdc_line_coding_t const* line_coding)
 {
+  /* Only the target UART bridge (instance 0) may retune the target's UART.
+   * Without this, opening the commander shell port at its own baud rate would
+   * silently reconfigure the target's serial link. */
+  if (itf != 0) return;
   uart_parity_t parity;
   uint data_bits, stop_bits;
   /* Set the tick thread interval to the amount of time it takes to
@@ -264,6 +268,7 @@ void tud_cdc_line_coding_cb(uint8_t itf, cdc_line_coding_t const* line_coding)
 
 void tud_cdc_line_state_cb(uint8_t itf, bool dtr, bool rts)
 {
+  if (itf != 0) return;          /* see tud_cdc_line_coding_cb */
 #ifdef PROBE_UART_RTS
   gpio_put(PROBE_UART_RTS, !rts);
 #endif

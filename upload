@@ -1,0 +1,22 @@
+#!/bin/bash
+# Flash the probe over USB — no BOOT button. The running firmware is asked to
+# enter BOOTSEL via a CMSIS-DAP vendor command (see src/dap_vendor_geek.c),
+# because stock debugprobe exposes no picoboot reset interface.
+set -e
+cd "$(dirname "$0")"
+UF2="build-geek/debugprobe_geek.uf2"
+[ -f "$UF2" ] || { echo "no $UF2 — run ./build first"; exit 1; }
+
+if ! picotool info >/dev/null 2>&1; then
+    echo "asking the probe to enter BOOTSEL..."
+    openocd -f interface/cmsis-dap.cfg \
+            -c "transport select swd; adapter speed 1000; init; cmsis-dap cmd 0x80; exit" \
+            >/dev/null 2>&1 || true
+    sleep 3
+fi
+if ! picotool info >/dev/null 2>&1; then
+    echo "The probe isn't in BOOTSEL and wouldn't go on request."
+    echo "Unplug it, hold BOOT, plug it back in, then run ./upload again."
+    exit 1
+fi
+picotool load "$UF2" -x

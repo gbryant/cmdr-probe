@@ -16,33 +16,19 @@
 #include "probe_config.h"
 #include "target_status.h"
 
-#include "modules/display/St7789Module.h"
+#include "modules/display/IDisplay.h"
+#include "modules/display/Font5x7.h"
 
 #include "pico/bootrom.h"
 extern "C" bool probe_bootsel_pending(void);
 
-// The GEEK's 1.14" panel. Geometry (135x240 glass on 240x320 of controller RAM)
-// is what makes the window offsets come out right — see SpiPanel.
-static SpiPanelConfig panel_config() {
-    SpiPanelConfig c;
-    c.bus      = PROBE_LCD_SPI;
-    c.sck      = PROBE_LCD_SCK;
-    c.mosi     = PROBE_LCD_MOSI;
-    c.cs       = PROBE_LCD_CS;
-    c.dc       = PROBE_LCD_DC;
-    c.rst      = PROBE_LCD_RST;
-    c.bl       = PROBE_LCD_BL;
-    c.nativeW  = 135;
-    c.nativeH  = 240;
-    c.ramW     = 240;
-    c.ramH     = 320;
-    c.rotation = PROBE_LCD_ROTATION;
-    c.hz       = 40000000;
-    c.invert   = true;
-    return c;
-}
+// The panel is constructed by cmdr from cmdr.toml (see commander_modules.h) and
+// handed here through commander's weak ready-hook — the ordinary consumer
+// pattern. This file owns the drawing, not the wiring: pins and geometry live in
+// cmdr.toml where the rest of the board's configuration does.
+static IDisplay *lcd = nullptr;
 
-static St7789Module lcd(panel_config());
+extern "C" void commander_on_display_ready(IDisplay &d) { lcd = &d; }
 
 static uint16_t colour_for(target_state_t s) {
     switch (s) {
@@ -87,7 +73,7 @@ static constexpr int kDetailY = kBandH + 6;
 
 static void draw_band(const target_status_t &st) {
     uint16_t bg = colour_for(st.state);
-    lcd.fillRect(0, 0, lcd.width(), kBandH, bg);
+    lcd->fillRect(0, 0, lcd->width(), kBandH, bg);
 
     // Dark text on the light states, white on the dark ones — the amber and
     // yellow bands are far too bright to put white on.
@@ -97,11 +83,11 @@ static void draw_band(const target_status_t &st) {
 
     const char *name = band_label_for(st);
     int w = font5x7::textWidth(name, 3);
-    lcd.drawText((lcd.width() - w) / 2, 14, name, fg, bg, 3);
+    lcd->drawText((lcd->width() - w) / 2, 14, name, fg, bg, 3);
 
     const char *sub = subtitle_for(st);
     w = font5x7::textWidth(sub, 1);
-    lcd.drawText((lcd.width() - w) / 2, 50, sub, fg, bg, 1);
+    lcd->drawText((lcd->width() - w) / 2, 50, sub, fg, bg, 1);
 }
 
 static void put_kv(int y, const char *key, uint32_t value, bool hex) {
@@ -120,8 +106,8 @@ static void put_kv(int y, const char *key, uint32_t value, bool hex) {
         while (t) line[n++] = tmp[--t];
     }
     line[n] = '\0';
-    lcd.fillRect(0, y, lcd.width(), 8, color::kBlack);
-    lcd.drawText(4, y, line, color::kGrey, color::kBlack, 1);
+    lcd->fillRect(0, y, lcd->width(), 8, color::kBlack);
+    lcd->drawText(4, y, line, color::kGrey, color::kBlack, 1);
 }
 
 static void draw_details(const target_status_t &st) {
@@ -134,11 +120,14 @@ static void draw_details(const target_status_t &st) {
 extern "C" void status_display_thread(void *ptr) {
     (void)ptr;
 
-    lcd.init();
-    lcd.fill(color::kBlack);
-    lcd.drawText(6, 6, "RP2350-GEEK", color::kWhite, color::kBlack, 2);
-    lcd.drawText(6, 30, "CMSIS-DAP probe", color::kCyan, color::kBlack, 1);
-    lcd.drawText(6, 46, "waiting for a debugger", color::kGrey, color::kBlack, 1);
+    // The shell task registers the modules (which initialises the panel), so wait
+    // for the hook rather than racing it.
+    while (!lcd) vTaskDelay(pdMS_TO_TICKS(20));
+
+    lcd->fill(color::kBlack);
+    lcd->drawText(6, 6, "RP2350-GEEK", color::kWhite, color::kBlack, 2);
+    lcd->drawText(6, 30, "CMSIS-DAP probe", color::kCyan, color::kBlack, 1);
+    lcd->drawText(6, 46, "waiting for a debugger", color::kGrey, color::kBlack, 1);
     vTaskDelay(pdMS_TO_TICKS(700));
 
     target_status_t st;
@@ -151,11 +140,11 @@ extern "C" void status_display_thread(void *ptr) {
         // A host asked us to drop into the bootloader (CMSIS-DAP vendor
         // command). Say so on the screen, then go.
         if (probe_bootsel_pending()) {
-            lcd.fill(rgb565(90, 40, 140));
+            lcd->fill(rgb565(90, 40, 140));
             const char *msg = "BOOTSEL";
-            lcd.drawText((lcd.width() - font5x7::textWidth(msg, 3)) / 2, 40,
+            lcd->drawText((lcd->width() - font5x7::textWidth(msg, 3)) / 2, 40,
                          msg, color::kWhite, rgb565(90, 40, 140), 3);
-            lcd.drawText(20, 80, "waiting for firmware", color::kWhite,
+            lcd->drawText(20, 80, "waiting for firmware", color::kWhite,
                          rgb565(90, 40, 140), 1);
             vTaskDelay(pdMS_TO_TICKS(400));
             reset_usb_boot(0, 0);
@@ -167,7 +156,7 @@ extern "C" void status_display_thread(void *ptr) {
         // fill is milliseconds of SPI, and this task shares a priority with the
         // DAP thread. The details are cheap and refresh whenever they move.
         if (first || st.state != last_state) {
-            if (first) lcd.fill(color::kBlack);
+            if (first) lcd->fill(color::kBlack);
             draw_band(st);
             last_state = st.state;
         }
