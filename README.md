@@ -1,3 +1,89 @@
+# cmdr-probe
+
+A **Waveshare RP2350-GEEK** running `debugprobe`, with two things added: a status
+screen for the target on its built-in 1.14" LCD, and a
+[commander](https://github.com/gbryant/commander) shell on a second USB CDC.
+
+The screen is a traffic light for whatever you are debugging — green running,
+yellow halted or stepping, red for a broken link, grey for no debugger attached —
+read by snooping the DAP traffic as it passes through, so it costs the debug
+session nothing. Underneath it: DHCSR, the DP IDCODE, and transfer counts.
+
+```
+$ ./monitor                    # the shell, on CDC1 (CDC0 stays the target's UART)
+> probe
+target: IDLE
+  host: no traffic
+  DHCSR: 0x00130003
+  DP ID: 0x00000094
+  transfers: 720156
+  faults: 8
+> lcd text 10 40 "hello"
+```
+
+It is a **libraries-only commander consumer**: debugprobe already owns `main()`,
+the FreeRTOS configuration and the USB stack, so commander is linked as libraries
+rather than as a runner (`COMMANDER_LIBRARIES_ONLY`), and this project plays the
+runner's role itself in `src/commander_shell.cpp`. `cmdr.toml` records the panel
+and the framework pin; `cmdr` manages those and nothing else. The ST7789 driver,
+the font and the `lcd` command all come from commander — there is no display
+register code in this firmware.
+
+```bash
+./build      # cmake → build-geek/
+./bum        # build + upload (BOOTSEL) + monitor
+./monitor    # the commander shell
+```
+
+Bring-up notes, including the wiring and what each failure looked like, are in
+[`docs/geek-lcd.md`](docs/geek-lcd.md).
+
+## Relationship to debugprobe
+
+**This is a fork of [raspberrypi/debugprobe](https://github.com/raspberrypi/debugprobe),
+and deliberately stays one.** The debug engine is not ours and we do not want to
+own it:
+
+| | |
+|---|---|
+| `src/probe.c`, `src/probe.pio` (the PIO SWD implementation) | **untouched** |
+| `CMSIS_5` submodule (the CMSIS-DAP implementation) | **untouched** |
+| Files added by this fork | 14 |
+| Upstream files modified | 7, `+143 / -7` lines |
+
+Nearly all of it is additive — `main.c`, `cdc_uart.c` and `tusb_edpt_handler.c`
+have zero deletions, just hooks. The GEEK-specific parts are namespaced
+(`board_geek_config.h`, `dap_vendor_geek.c`) so the rest stays generic.
+
+### Branches
+
+- **`main`** — this work. The default branch.
+- **`master`** — left as a pristine mirror of upstream, never merged into. That
+  is what makes `git diff master..main` show exactly what this fork adds, and
+  what keeps taking upstream fixes simple.
+
+### Taking upstream fixes
+
+```bash
+git fetch upstream
+git merge upstream/master
+```
+
+Expect conflicts in `CMakeLists.txt`, `src/main.c`, `src/cdc_uart.c`,
+`src/tusb_edpt_handler.c` and `src/usb_descriptors.c` — all five are files where
+this fork *adds* to upstream, so they resolve as "keep both sides" rather than
+reconciling two designs.
+
+**Currently based on debugprobe v2.2.0; upstream is at v2.3.1.** Not yet taken,
+and worth knowing about because they touch the code this fork depends on and does
+not modify: `dap thread: multiple bugfixes`, `dap thread: fix request/response
+buffer full helper`, `Correct handling of threads in suspend-disconnect cycles`,
+and `main: restore compatibility with single-core RTOS operation`.
+
+---
+
+*Everything below is upstream debugprobe's README, unchanged.*
+
 # Debugprobe
 
 Firmware source for the Raspberry Pi Debug Probe SWD/UART accessory. Can also be run on a Raspberry Pi Pico.
